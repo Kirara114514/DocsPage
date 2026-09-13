@@ -1,8 +1,8 @@
 import { findDocumentByPath, findDocumentBySlug, isSafeDocumentPath, isSafeSlug, loadIndexData, loadSiteText } from "../core/data-service.js?v=2";
 import { buildMarkdownView } from "../core/markdown.js";
 import { escapeHtml, readText, setDocumentMeta, setText } from "../core/dom.js";
-import { initSharedMotion, refreshMotion } from "../core/motion.js";
-import { initEffects } from "../core/effects.js";
+import { initSharedMotion, refreshMotion, motionAllowed } from "../core/motion.js?v=20260913m5";
+import { initEffects } from "../core/effects.js?v=20260913m5";
 
 class DocPage {
     constructor() {
@@ -194,7 +194,7 @@ class DocPage {
                 if (tocBody) {
                     const linkTop = link.offsetTop - tocBody.offsetTop;
                     const target = linkTop - tocBody.clientHeight / 2 + link.offsetHeight / 2;
-                    tocBody.scrollTo({ top: target, behavior: "smooth" });
+                    tocBody.scrollTo({ top: target, behavior: motionAllowed() ? "smooth" : "auto" });
                 }
                 lastActive = link;
             }
@@ -212,7 +212,7 @@ class DocPage {
                     const header = document.querySelector(".doc-header");
                     const offset = header ? header.getBoundingClientRect().height + 18 + 12 : 110;
                     const targetTop = target.getBoundingClientRect().top + window.scrollY;
-                    window.scrollTo({ top: Math.max(0, targetTop - offset), behavior: "smooth" });
+                    window.scrollTo({ top: Math.max(0, targetTop - offset), behavior: motionAllowed() ? "smooth" : "auto" });
                     if (window.matchMedia("(max-width: 900px)").matches) {
                         this.setTocCollapsed(true);
                     }

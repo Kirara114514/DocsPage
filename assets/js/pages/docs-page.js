@@ -9,8 +9,8 @@ import {
     loadSiteText,
 } from "../core/data-service.js?v=2";
 import { escapeHtml, formatDate, readText, setButtonLoading, setDocumentMeta, setText, summarizeText } from "../core/dom.js";
-import { initSharedMotion, refreshMotion } from "../core/motion.js";
-import { initEffects, addRipple } from "../core/effects.js";
+import { initSharedMotion, refreshMotion } from "../core/motion.js?v=20260913m5";
+import { initEffects } from "../core/effects.js?v=20260913m5";
 
 class DocsPage {
     constructor() {
@@ -526,21 +526,7 @@ class DocsPage {
             `;
         }
 
-        // 数字递增动画
-        this.elements.docStats.querySelectorAll(".stat-card__value").forEach((el) => {
-            const target = parseInt(el.textContent, 10);
-            if (Number.isNaN(target) || target < 10) return;
-            el.textContent = "0";
-            const duration = Math.min(600 + target * 6, 1000);
-            const startTime = performance.now();
-            const frame = (now) => {
-                const t = Math.min((now - startTime) / duration, 1);
-                const eased = 1 - Math.pow(1 - t, 3);
-                el.textContent = Math.round(eased * target);
-                if (t < 1) requestAnimationFrame(frame);
-            };
-            requestAnimationFrame(frame);
-        });
+        // Keep formatted values intact (including decimals/K); no per-frame text writes.
     }
 
     /** 获取当前分类下的文档（用于标签/搜索筛选） */
@@ -688,7 +674,7 @@ class DocsPage {
                         const priorityBadge = this.resolvePriorityBadge(doc.priority);
                         const statusBadge = this.resolveStatusBadge(doc.status);
                         return `
-                            <a class="doc-item reveal stagger-${(index % 4) + 1}" data-tilt href="./doc.html?slug=${encodeURIComponent(doc.slug)}">
+                            <a class="doc-item reveal stagger-${(index % 4) + 1}" data-tilt href="./doc.html?ui=20260913m5&slug=${encodeURIComponent(doc.slug)}">
                                 <div class="doc-item__header">
                                     <h3 class="doc-item__title">${escapeHtml(doc.title || doc.name)}</h3>
                                     <div class="meta-row">
@@ -757,7 +743,7 @@ class DocsPage {
                         const priorityBadge = this.resolvePriorityBadge(doc.priority);
                         const statusBadge = this.resolveStatusBadge(doc.status);
                         return `
-                            <a class="doc-item reveal stagger-${(index % 4) + 1}" data-tilt href="./doc.html?slug=${encodeURIComponent(doc.slug)}">
+                            <a class="doc-item reveal stagger-${(index % 4) + 1}" data-tilt href="./doc.html?ui=20260913m5&slug=${encodeURIComponent(doc.slug)}">
                                 <div class="doc-item__header">
                                     <h3 class="doc-item__title">${escapeHtml(doc.title || doc.name)}</h3>
                                     <div class="meta-row">

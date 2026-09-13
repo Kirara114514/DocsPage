@@ -17,8 +17,8 @@ import {
     setText,
     summarizeText,
 } from "../core/dom.js";
-import { initSharedMotion, refreshMotion } from "../core/motion.js";
-import { initEffects, animateCounter, typewriterEffect, initTagFloat } from "../core/effects.js";
+import { initSharedMotion, refreshMotion } from "../core/motion.js?v=20260913m5";
+import { initEffects, typewriterEffect } from "../core/effects.js?v=20260913m5";
 
 class HomePage {
     constructor() {
@@ -117,7 +117,7 @@ class HomePage {
         setText(this.elements.eyebrowText, this.copy("home.hero_eyebrow"));
         this.elements.eyebrow?.classList.toggle("hidden", !this.copy("home.hero_eyebrow"));
         
-        // 打字机效果：首次加载时标题逐字显示
+        // Presentation-only first-load reveal; the complete title is immediately available.
         const heroTitle = this.copy("home.hero_title");
         if (heroTitle && !this.elements.heroTitle.dataset.typed) {
             this.elements.heroTitle.dataset.typed = "true";
@@ -180,22 +180,7 @@ class HomePage {
             </article>
         `;
 
-        // 数字递增动画
-        this.elements.heroStats.querySelectorAll(".stat-card__value").forEach((el) => {
-            const target = parseInt(el.textContent, 10);
-            if (Number.isNaN(target) || target < 10) return; // 太小不动画
-            el.textContent = "0";
-            const duration = Math.min(600 + target * 8, 1500);
-            const startTime = performance.now();
-            const frame = (now) => {
-                const t = Math.min((now - startTime) / duration, 1);
-                // easeOutCubic
-                const eased = 1 - Math.pow(1 - t, 3);
-                el.textContent = Math.round(eased * target);
-                if (t < 1) requestAnimationFrame(frame);
-            };
-            requestAnimationFrame(frame);
-        });
+        // Shared entrance motion decorates the cards without rewriting their values.
     }
 
     renderUserInfo() {
@@ -298,7 +283,7 @@ class HomePage {
             .map((document, index) => {
                 const tags = (document.tags ?? []).slice(0, 2);
                 return `
-                    <a class="record-card reveal stagger-${(index % 4) + 1}" data-tilt href="./doc.html?path=${encodeURIComponent(document.full_path)}">
+                    <a class="record-card reveal stagger-${(index % 4) + 1}" data-tilt href="./doc.html?ui=20260913m5&path=${encodeURIComponent(document.full_path)}">
                         <div class="record-card__header">
                             <strong class="record-card__title">${escapeHtml(document.title || document.name)}</strong>
                             <span class="status-badge ${mode === "history" ? "status-badge--success" : "status-badge--warning"}">

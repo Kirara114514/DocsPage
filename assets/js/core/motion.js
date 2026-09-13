@@ -1,311 +1,179 @@
-const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)");
-let hasInitialized = false;
+// Bounded presentation-only motion. Never intercept navigation or form actions.
+const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)');
+const entrances = '.hero-editorial__copy, .identity-poster, .info-tile, .folder-card, .record-card, .doc-item, .home-hero__panel, .section-heading';
+let initialized = false;
+let controller;
+let observer;
+let seen = new WeakSet();
+const pending = new Set();
+const active = new Map();
+const pulses = new Set();
+let poster;
+let posterRect;
+let pointerFrame = 0;
+let pointerX = 0;
+let pointerY = 0;
 
-// ============ 事件委托单例 ============
-let tiltDelegate = null;
-let transitionDelegate = null;
-let hoverDelegate = null;
-let revealObserver = null;
-
-function canAnimate() {
-    return !prefersReducedMotion.matches;
+export function motionAllowed() {
+    return !reduced.matches && !document.hidden;
 }
 
-function canTilt() {
-    return canAnimate() && finePointer.matches;
+export function animateSurface(element, frames, options = {}) {
+    if (!element?.isConnected || !element.animate || !motionAllowed()) return;
+    active.get(element)?.cancel();
+    // Cap concurrent effects even for large document lists.
+    if (active.size >= 10) return;
+    const animation = element.animate(frames, {
+        duration: 380, easing: 'cubic-bezier(.16,1,.3,1)', ...options,
+    });
+    active.set(element, animation);
+    const cleanup = () => {
+        if (active.get(element) === animation) active.delete(element);
+    };
+    animation.onfinish = cleanup;
+    animation.oncancel = cleanup;
+    return animation;
 }
 
-// ============ Tilt 事件委托 ============
-// 一个监听器管理所有 [data-tilt] 元素，不再逐个绑定
-class TiltDelegate {
-    constructor() {
-        this.currentElement = null;
-        this.boundPointerMove = this.onPointerMove.bind(this);
-        this.boundPointerLeave = this.onPointerLeave.bind(this);
-        document.addEventListener("pointermove", this.boundPointerMove, { passive: true });
-        document.addEventListener("pointerleave", this.boundPointerLeave, { passive: true });
-    }
+function resetPoster() {
+    if (pointerFrame) cancelAnimationFrame(pointerFrame);
+    pointerFrame = 0;
+    posterRect = null;
+    poster?.style.removeProperty('transform');
+}
 
-    onPointerMove(event) {
-        const el = event.target instanceof Element ? event.target : event.target.parentElement;
-        const element = el?.closest?.("[data-tilt]");
-        if (!element) {
-            this.clearTilt();
-            return;
-        }
-        if (element !== this.currentElement) {
-            this.clearTilt();
-            this.currentElement = element;
-            element.classList.add("is-revealed", "is-tilting");
-        }
-        this.applyTilt(element, event);
-    }
+function stopMotion() {
+    resetPoster();
+    for (const animation of active.values()) animation.cancel();
+    active.clear();
+    for (const pulse of pulses) pulse.remove();
+    pulses.clear();
+}
 
-    onPointerLeave() {
-        this.clearTilt();
-    }
-
-    applyTilt(element, event) {
-        const rect = element.getBoundingClientRect();
-        const offsetX = (event.clientX - rect.left) / rect.width - 0.5;
-        const offsetY = (event.clientY - rect.top) / rect.height - 0.5;
-        const rotateX = offsetY * -8;
-        const rotateY = offsetX * 8;
-        const lift = element.dataset.tiltLift ?? "-4px";
-        const liftTransform = lift === "0" || lift === "0px" ? "" : ` translateY(${lift})`;
-        element.style.transform = `perspective(700px) rotateX(${rotateX}deg) rotateY(${rotateY}deg)${liftTransform}`;
-    }
-
-    clearTilt() {
-        if (this.currentElement) {
-            this.currentElement.style.transform = "";
-            this.currentElement.classList.remove("is-tilting");
-            this.currentElement = null;
-        }
-    }
-
-    destroy() {
-        document.removeEventListener("pointermove", this.boundPointerMove);
-        document.removeEventListener("pointerleave", this.boundPointerLeave);
+function onPreferenceChange() {
+    if (!motionAllowed()) {
+        stopMotion();
+        observer?.disconnect();
+        pending.clear();
+    } else {
+        refreshMotion();
     }
 }
 
-// ============ 页面过渡事件委托 ============
-// 用事件委托处理所有链接的 click/hover，不再逐个绑定
-class TransitionDelegate {
-    constructor() {
-        this.transitionLayer = null;
-        this.boundClick = this.onClick.bind(this);
-        this.boundMouseEnter = this.onMouseEnter.bind(this);
-        this.boundMouseLeave = this.onMouseLeave.bind(this);
-        document.addEventListener("click", this.boundClick);
-        document.addEventListener("mouseenter", this.boundMouseEnter, { passive: true, capture: true });
-        document.addEventListener("mouseleave", this.boundMouseLeave, { passive: true, capture: true });
+function onClick(event) {
+    if (!motionAllowed() || event.button !== 0) return;
+    const target = event.target instanceof Element
+        ? event.target.closest('a[href], button, input[type="button"], input[type="submit"], summary') : null;
+    if (!target || target.matches(':disabled, [aria-disabled="true"]')) return;
+    if (pulses.size >= 4) return;
+    let x = event.clientX;
+    let y = event.clientY;
+    if (event.detail === 0) {
+        const rect = target.getBoundingClientRect();
+        x = rect.left + rect.width / 2;
+        y = rect.top + rect.height / 2;
     }
-
-    ensureLayer() {
-        if (!this.transitionLayer) {
-            this.transitionLayer = document.querySelector(".page-transition");
-            if (!this.transitionLayer) {
-                this.transitionLayer = document.createElement("div");
-                this.transitionLayer.className = "page-transition";
-                document.body.appendChild(this.transitionLayer);
-            }
-        }
-        return this.transitionLayer;
-    }
-
-    isValidLink(link) {
-        const href = link.getAttribute("href");
-        if (!href) return false;
-        if (href.startsWith("#") || href.startsWith("mailto:") || href.startsWith("tel:")) return false;
-        if (link.target === "_blank") return false;
-        if (/^https?:\/\//i.test(href) && !href.includes(window.location.host)) return false;
-        return true;
-    }
-
-    getLinkTarget(event) {
-        // event.target 可能是文本节点/SVG，需要先检查
-        const el = event.target instanceof Element ? event.target : event.target.parentElement;
-        return el?.closest?.("a[href]") || null;
-    }
-
-    onClick(event) {
-        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        const link = this.getLinkTarget(event);
-        if (!link || !this.isValidLink(link)) return;
-        
-        const layer = this.ensureLayer();
-        layer.classList.add("is-active");
-        window.setTimeout(() => layer.classList.remove("is-active"), 400);
-    }
-
-    onMouseEnter(event) {
-        const link = this.getLinkTarget(event);
-        if (!link || !this.isValidLink(link)) return;
-        link.classList.add("is-hovered");
-    }
-
-    onMouseLeave(event) {
-        const link = this.getLinkTarget(event);
-        if (!link) return;
-        link.classList.remove("is-hovered");
-    }
-
-    destroy() {
-        document.removeEventListener("click", this.boundClick);
-        document.removeEventListener("mouseenter", this.boundMouseEnter, { capture: true });
-        document.removeEventListener("mouseleave", this.boundMouseLeave, { capture: true });
-    }
+    // A small pulse survives filter re-render; it never blocks a control.
+    const pulse = document.createElement('span');
+    pulse.className = 'interaction-pulse';
+    pulse.setAttribute('aria-hidden', 'true');
+    pulse.style.left = x + 'px';
+    pulse.style.top = y + 'px';
+    document.body.appendChild(pulse);
+    pulses.add(pulse);
+    const remove = () => { pulse.remove(); pulses.delete(pulse); };
+    const animation = animateSurface(pulse, [
+        { transform: 'translate(-50%, -50%) rotate(45deg) scale(.4)', opacity: .8 },
+        { transform: 'translate(-50%, -50%) rotate(78deg) scale(2.12)', opacity: .3, offset: .65 },
+        { transform: 'translate(-50%, -50%) rotate(74deg) scale(1.97)', opacity: .1, offset: .84 },
+        { transform: 'translate(-50%, -50%) rotate(75deg) scale(2)', opacity: 0 },
+    ], { duration: 400, easing: 'ease-out' });
+    if (!animation) { remove(); return; }
+    animation.finished.then(remove, remove);
 }
 
-// ============ Hover/Press/Ripple 事件委托 ============
-class HoverDelegate {
-    constructor() {
-        this.boundKeyDown = this.onKeyDown.bind(this);
-        this.boundKeyUp = this.onKeyUp.bind(this);
-        this.boundClick = this.onClick.bind(this);
-        document.addEventListener("keydown", this.boundKeyDown, { passive: true });
-        document.addEventListener("keyup", this.boundKeyUp, { passive: true });
-        document.addEventListener("click", this.boundClick, { passive: true });
-    }
-
-    isInteractiveElement(element) {
-        return element.matches(
-            ".btn, .btn-secondary, .btn-ghost, .icon-button, .folder-card, .record-card, .doc-item, .sidebar-item, .tab-button, .link-chip, .back-link"
-        );
-    }
-
-    onKeyDown(event) {
-        if (event.key !== "Enter" && event.key !== " ") return;
-        const element = event.target;
-        if (!this.isInteractiveElement(element)) return;
-        element.classList.add("is-pressed");
-    }
-
-    onKeyUp(event) {
-        if (event.key !== "Enter" && event.key !== " ") return;
-        const element = event.target;
-        element.classList.remove("is-pressed");
-    }
-
-    onClick(event) {
-        const element = event.target;
-        if (!this.isInteractiveElement(element)) return;
-        this.addRipple(element, event);
-    }
-
-    addRipple(element, event) {
-        const rect = element.getBoundingClientRect();
-        const size = Math.max(rect.width, rect.height);
-        const x = event.clientX - rect.left - size / 2;
-        const y = event.clientY - rect.top - size / 2;
-        
-        const ripple = document.createElement("span");
-        ripple.className = "ripple";
-        ripple.style.width = ripple.style.height = size + "px";
-        ripple.style.left = x + "px";
-        ripple.style.top = y + "px";
-        
-        element.appendChild(ripple);
-        setTimeout(() => ripple.remove(), 600);
-    }
-
-    destroy() {
-        document.removeEventListener("keydown", this.boundKeyDown);
-        document.removeEventListener("keyup", this.boundKeyUp);
-        document.removeEventListener("click", this.boundClick);
-    }
+function bindPoster(signal) {
+    poster = document.querySelector('.identity-poster');
+    if (!poster) return;
+    poster.addEventListener('pointerenter', () => {
+        if (motionAllowed() && finePointer.matches) posterRect = poster.getBoundingClientRect();
+    }, { passive: true, signal });
+    poster.addEventListener('pointermove', event => {
+        if (!posterRect || !motionAllowed() || !finePointer.matches) return;
+        pointerX = event.clientX;
+        pointerY = event.clientY;
+        if (pointerFrame) return;
+        pointerFrame = requestAnimationFrame(() => {
+            pointerFrame = 0;
+            if (!posterRect || !motionAllowed()) return;
+            const x = Math.max(-.5, Math.min(.5, (pointerX - posterRect.left) / posterRect.width - .5));
+            const y = Math.max(-.5, Math.min(.5, (pointerY - posterRect.top) / posterRect.height - .5));
+            poster.style.transform = 'perspective(1000px) rotateX(' + (-y * 3) + 'deg) rotateY(' + (x * 3) + 'deg)';
+        });
+    }, { passive: true, signal });
+    poster.addEventListener('pointerleave', resetPoster, { passive: true, signal });
+    window.addEventListener('scroll', resetPoster, { passive: true, signal });
+    window.addEventListener('resize', resetPoster, { passive: true, signal });
+    finePointer.addEventListener('change', resetPoster, { signal });
 }
-
-// ============ Reveal Observer ============
-// 用单个 IntersectionObserver 管理所有 .reveal 元素
-function getRevealObserver() {
-    if (revealObserver) return revealObserver;
-
-    if (!canAnimate() || !("IntersectionObserver" in window)) {
-        return null;
-    }
-
-    revealObserver = new IntersectionObserver(
-        (entries) => {
-            entries.forEach((entry) => {
-                if (!entry.isIntersecting) return;
-                revealElement(entry.target);
-                revealObserver.unobserve(entry.target);
-            });
-        },
-        { threshold: 0.01, rootMargin: "0px 0px 96px 0px" }
-    );
-
-    return revealObserver;
-}
-
-function revealElement(element) {
-    element.classList.add("is-visible");
-    window.setTimeout(() => {
-        element.classList.add("is-revealed");
-    }, getTransitionDelay(element) + 460);
-}
-
-function getTransitionDelay(element) {
-    const delays = window.getComputedStyle(element).transitionDelay.split(",");
-    return delays.reduce((longest, delay) => Math.max(longest, parseTimeToMs(delay.trim())), 0);
-}
-
-function parseTimeToMs(value) {
-    if (!value) return 0;
-    if (value.endsWith("ms")) return Number.parseFloat(value) || 0;
-    if (value.endsWith("s")) return (Number.parseFloat(value) || 0) * 1000;
-    return 0;
-}
-
-function isTallElementInView(element) {
-    const rect = element.getBoundingClientRect();
-    return rect.height > window.innerHeight * 0.9 && rect.top < window.innerHeight && rect.bottom > 0;
-}
-
-// ============ 公共 API ============
 
 export function initSharedMotion() {
-    if (hasInitialized) return;
-    hasInitialized = true;
-
-    // 初始化事件委托单例
-    if (canTilt()) {
-        tiltDelegate = new TiltDelegate();
+    if (initialized) return;
+    initialized = true;
+    controller = new AbortController();
+    const { signal } = controller;
+    document.addEventListener('click', onClick, { capture: true, passive: true, signal });
+    document.addEventListener('visibilitychange', onPreferenceChange, { signal });
+    reduced.addEventListener('change', onPreferenceChange, { signal });
+    window.addEventListener('pagehide', stopMotion, { signal });
+    bindPoster(signal);
+    if ('IntersectionObserver' in window) {
+        observer = new IntersectionObserver(entries => {
+            let index = 0;
+            for (const entry of entries) {
+                if (!entry.isIntersecting) continue;
+                observer.unobserve(entry.target);
+                pending.delete(entry.target);
+                seen.add(entry.target);
+                // Large containers and reading content never move.
+                const interactive = entry.target.matches('a, button');
+                animateSurface(entry.target, [
+                    { opacity: .35, transform: 'translateY(' + (interactive ? 12 : 6) + 'px)' },
+                    { opacity: 1, transform: 'translateY(' + (interactive ? -1.2 : -.6) + 'px)', offset: .65 },
+                    { opacity: 1, transform: 'translateY(.2px)', offset: .84 },
+                    { opacity: 1, transform: 'translateY(0)' },
+                ], { delay: Math.min(index++ * 28, 112), duration: interactive ? 440 : 500, easing: 'ease-out' });
+            }
+        }, { threshold: .06 });
     }
-    transitionDelegate = new TransitionDelegate();
-    hoverDelegate = new HoverDelegate();
-
-    // 处理页面显示
-    window.addEventListener("pageshow", () => transitionDelegate?.ensureLayer().classList.remove("is-active"));
-    window.addEventListener("popstate", () => transitionDelegate?.ensureLayer().classList.remove("is-active"));
-    document.addEventListener("visibilitychange", () => {
-        if (!document.hidden) transitionDelegate?.ensureLayer().classList.remove("is-active");
-    });
-
-    // 首次绑定 reveal
     refreshMotion();
 }
 
 export function refreshMotion() {
-    // 只处理 reveal，tilt/hover/transition 都由事件委托自动处理
-    initReveal();
-}
-
-function initReveal() {
-    const elements = document.querySelectorAll(".reveal:not([data-reveal-bound])");
-    if (!elements.length) return;
-
-    const observer = getRevealObserver();
-
-    elements.forEach((element) => {
-        element.dataset.revealBound = "true";
-
-        if (!observer || !canAnimate()) {
-            revealElement(element);
-            return;
+    // Drop detached nodes after search replaces its list. No MutationObserver.
+    for (const element of pending) {
+        if (!element.isConnected) { observer?.unobserve(element); pending.delete(element); }
+    }
+    for (const [element, animation] of active) {
+        if (!element.isConnected) { animation.cancel(); active.delete(element); }
+    }
+    if (!motionAllowed() || !observer) return;
+    for (const element of document.querySelectorAll(entrances)) {
+        if (!seen.has(element) && !pending.has(element)) {
+            observer.observe(element);
+            pending.add(element);
         }
-
-        if (isTallElementInView(element)) {
-            revealElement(element);
-            return;
-        }
-
-        observer.observe(element);
-    });
+    }
 }
 
 export function destroyMotion() {
-    tiltDelegate?.destroy();
-    tiltDelegate = null;
-    transitionDelegate?.destroy();
-    transitionDelegate = null;
-    hoverDelegate?.destroy();
-    hoverDelegate = null;
-    revealObserver?.disconnect();
-    revealObserver = null;
-    hasInitialized = false;
+    controller?.abort();
+    observer?.disconnect();
+    observer = null;
+    pending.clear();
+    stopMotion();
+    seen = new WeakSet();
+    poster = null;
+    initialized = false;
 }
