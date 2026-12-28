@@ -9,6 +9,7 @@
 ├── index.html                      # 首页
 ├── docs.html                       # 文档列表页
 ├── doc.html                        # 文档阅读页
+├── downloads.html                  # 公开下载列表页
 ├── 404.html                        # 404 页面
 ├── generator-new.py                # 索引生成器
 ├── index.json                      # 生成后的索引
@@ -21,7 +22,8 @@
 │   │   ├── base.css                # 共享样式、交互、动效
 │   │   ├── home.css                # 首页专用样式
 │   │   ├── docs.css                # 文档列表页专用样式
-│   │   └── doc.css                 # 阅读页专用样式
+│   │   ├── doc.css                 # 阅读页专用样式
+│   │   └── downloads.css           # 公开下载页专用样式
 │   └── js/
 │       ├── core/
 │       │   ├── data-service.js     # 数据读取和树结构工具

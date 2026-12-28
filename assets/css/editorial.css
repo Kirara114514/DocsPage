@@ -34,6 +34,7 @@ body::before, body::after, .floating-orb, .cursor-glow, .page-transition,
 .tag-pill, .counter-value, .text-gradient, .toc-link::before { animation: none; }
 .text-gradient { background: none; -webkit-text-fill-color: currentColor; }
 .brand-nav { min-height: 88px; display:flex; align-items:center; justify-content:space-between; gap:24px; border-bottom:1px solid var(--border-subtle); }
+.nav-links { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:20px; }
 .brand-mark { font-size:30px; font-weight:950; letter-spacing:-2px; }
 .brand-mark span { font-size:13px; vertical-align:top; margin-left:4px; color:var(--brand); }
 .brand-nav__note, .nav-archive, .editorial-kicker, .hero-specialties, .poster-top, .poster-bottom > span { font:11px/1.6 Consolas, monospace; letter-spacing:1.5px; }
@@ -175,6 +176,8 @@ body::before, body::after, .floating-orb, .cursor-glow, .page-transition,
 @media (max-width:720px) {
     .brand-nav { min-height:66px; gap:12px; }
     .brand-nav__note { display:none; }
+    .nav-links { gap:12px; }
+    .nav-links .nav-archive { font-size:11px; white-space:nowrap; }
     .brand-mark { font-size:26px; }
     .site-shell { width:calc(100% - 32px); }
     .hero-editorial { grid-template-columns:minmax(0,1fr); gap:22px; }
