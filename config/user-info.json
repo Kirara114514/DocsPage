@@ -13,7 +13,7 @@
     {
       "id": "occupation",
       "title": "职业",
-      "content": "游戏高级客户端开发工程师 · Unity / UE 双引擎",
+      "content": "游戏高级客户端开发工程师 · Unity / UE / Godot 等多引擎",
       "icon": "briefcase",
       "color": "purple",
       "order": 2
@@ -21,7 +21,7 @@
     {
       "id": "experience",
       "title": "行业积淀",
-      "content": "近4年一线游戏开发经验，专注复杂游戏架构、性能调优与工程化落地。",
+      "content": "五年以上游戏系统性开发经验，专注复杂游戏架构、性能调优与工程化落地。",
       "icon": "hourglass-half",
       "color": "orange",
       "order": 3
@@ -37,7 +37,7 @@
     {
       "id": "project_milestones",
       "title": "专业里程碑",
-      "content": "自研跨引擎通用框架；负责大型项目核心系统的客户端设计与实现",
+      "content": "自研跨引擎通用框架；曾负责多个大型项目核心系统的客户端设计与实现",
       "icon": "trophy",
       "color": "yellow",
       "order": 5
